@@ -639,6 +639,14 @@
     color: #fff;
   }
 
+  .map-opt-btn.aug-btn { border-color: #a29bfe; color: #d6d1ff; }
+  .map-opt-btn.aug-btn.aug-on {
+    background: #6c5ce7;
+    color: #fff;
+    border-color: #a29bfe;
+    box-shadow: 0 0 12px rgba(162, 155, 254, 0.6);
+  }
+
   .map-opt-btn.selected {
     background: #2ed573;
     color: #12141d;
@@ -3036,6 +3044,19 @@ function renderMapPicker() {
     });
     container.appendChild(btn);
   });
+  if (!aiMode) {
+    const ab = document.createElement('button');
+    ab.type = 'button';
+    ab.className = 'map-opt-btn aug-btn' + (augmentMode ? ' aug-on' : '');
+    ab.textContent = augmentMode ? '🧬 증강 모드 ON (끄기)' : '🧬 증강 모드 활성화';
+    ab.title = '게임 시간 90·70·50·30초에 증강을 하나씩 고릅니다';
+    ab.addEventListener('click', () => {
+      sfx.playUI();
+      augmentMode = !augmentMode;
+      renderMapPicker();
+    });
+    container.appendChild(ab);
+  }
 }
 
 function initSelectScreen() {
@@ -3426,6 +3447,11 @@ class Fighter {
     this.slowTimer = 0;
     this.invTextTimer = 0;
 
+    // 증강 모드: 선택한 증강 기록(T=강인 S=재빠름 M=똑똑) / 이동속도 배율 / 스킬 쿨타임 배율
+    this.augSeq = '';
+    this.speedMult = 1;
+    this.cdMult = 1;
+
     // 권기주 전용 상태
     this.kickTimer = 0;
     this.kickOx = 0;
@@ -3522,7 +3548,7 @@ class Fighter {
     if (this.slowTimer > 0) this.slowTimer = Math.max(0, this.slowTimer - dt);
     if (this.attackAnimTimer > 0) this.attackAnimTimer -= dt;
     if (this.attackCooldown > 0) this.attackCooldown -= dt;
-    if (this.skillCooldown > 0) this.skillCooldown = Math.max(0, this.skillCooldown - dt);
+    if (this.skillCooldown > 0) this.skillCooldown = Math.max(0, this.skillCooldown - dt / Math.max(0.2, this.cdMult));
     if (this.growTimer > 0) this.growTimer = Math.max(0, this.growTimer - dt);
 
     if (this.skillActiveTimer > 0) {
@@ -3645,10 +3671,10 @@ class Fighter {
       if (this.charging) {
         this.vx = 0;
       } else if (left && !right) {
-        this.vx = -this.charData.speed * this.mapSpeedMultiplier * (this.birdTimer > 0 ? 1.2 : 1) * (this.slowTimer > 0 ? 0.9 : 1) * this.kkSpeedMod * (this.dismounted ? 0.2 : 1);
+        this.vx = -this.charData.speed * this.speedMult * this.mapSpeedMultiplier * (this.birdTimer > 0 ? 1.2 : 1) * (this.slowTimer > 0 ? 0.9 : 1) * this.kkSpeedMod * (this.dismounted ? 0.2 : 1);
         this.facing = -1;
       } else if (right && !left) {
-        this.vx = this.charData.speed * this.mapSpeedMultiplier * (this.birdTimer > 0 ? 1.2 : 1) * (this.slowTimer > 0 ? 0.9 : 1) * this.kkSpeedMod * (this.dismounted ? 0.2 : 1);
+        this.vx = this.charData.speed * this.speedMult * this.mapSpeedMultiplier * (this.birdTimer > 0 ? 1.2 : 1) * (this.slowTimer > 0 ? 0.9 : 1) * this.kkSpeedMod * (this.dismounted ? 0.2 : 1);
         this.facing = 1;
       } else {
         this.vx *= 0.75;
@@ -4821,6 +4847,8 @@ window.addEventListener('keydown', (e) => {
   const isFirstPress = !keys[e.code];
   keys[e.code] = true;
 
+  if (aug.active) { if (isFirstPress) augOnKey(e.code); return; }
+
   if (mp.active) {
     if (isFirstPress) mpOnKeyDown(e.code);
     return;
@@ -5230,7 +5258,7 @@ function mpReturnToRoom() {
   mp.ready = false;
   mpSend({ t: 'back' });
   mpSend({ t: 'pick', c: mp.myChoice });
-  if (mp.isHost) mpSend({ t: 'mapopt', v: selectedMapOption });
+  if (mp.isHost) { mpSend({ t: 'mapopt', v: selectedMapOption }); mpSend({ t: 'augopt', v: augmentMode }); }
   transitionTo(() => { if (mp.peer) mpShowRoom(); });
 }
 
@@ -5469,7 +5497,7 @@ function mpGoSelect() {
   // (연결 정리 mpCloseNet 에서 이미 초기화됨)
   if (mp.isHost) mp.mapOpt = selectedMapOption;
   mpSend({ t: 'pick', c: mp.myChoice });
-  if (mp.isHost) mpSend({ t: 'mapopt', v: selectedMapOption });
+  if (mp.isHost) { mpSend({ t: 'mapopt', v: selectedMapOption }); mpSend({ t: 'augopt', v: augmentMode }); }
   transitionTo(() => {
     // 전환 도중(0.24초)에 연결이 끊겼다면 선택 화면으로 넘어가지 않음
     if (!mp.active || mp.phase !== 'select') return;
@@ -5509,6 +5537,26 @@ function mpRenderMapPicker() {
     span.style.cssText = 'color:#ffdd59; font-weight:900; font-size:15px;';
     span.textContent = `방장이 정한 맵: ${found.label}`;
     box.appendChild(span);
+  }
+  // 증강 모드 (방장만 켜고 끌 수 있음)
+  if (mp.isHost) {
+    const ab = document.createElement('button');
+    ab.type = 'button';
+    ab.className = 'map-opt-btn aug-btn' + (augmentMode ? ' aug-on' : '');
+    ab.textContent = augmentMode ? '🧬 증강 모드 ON (끄기)' : '🧬 증강 모드 활성화';
+    ab.title = '게임 시간 90·70·50·30초에 증강을 하나씩 고릅니다';
+    ab.addEventListener('click', () => {
+      sfx.playUI();
+      augmentMode = !augmentMode;
+      mpSend({ t: 'augopt', v: augmentMode });
+      mpRenderMapPicker();
+    });
+    box.appendChild(ab);
+  } else {
+    const sp = document.createElement('span');
+    sp.style.cssText = 'margin-left:10px; font-weight:900; font-size:14px; color:' + (augmentMode ? '#a29bfe' : '#6c7388') + ';';
+    sp.textContent = augmentMode ? '🧬 증강 모드 ON (방장 설정)' : '🧬 증강 모드 OFF';
+    box.appendChild(sp);
   }
 }
 
@@ -5625,7 +5673,7 @@ function mpHostLaunch() {
   p2Choice = r2 ? pickRandomIdx() : mp.oppChoice;
   randFlags = [r1, r2];
   currentMap = MAPS[idx];
-  mpSend({ t: 'launch', map: idx, roulette, p1: p1Choice, p2: p2Choice, r1, r2 });
+  mpSend({ t: 'launch', map: idx, roulette, p1: p1Choice, p2: p2Choice, r1, r2, aug: augmentMode ? 1 : 0 });
   mpEnterLaunch(idx, roulette);
 }
 
@@ -5719,6 +5767,7 @@ function mpGuestBeginMatch() {
 // ---- 대전 중 입력
 function mpOnKeyDown(code) {
   if (gameState !== 'PLAYING' || players.length !== 2) return;
+  if (aug.active) { augOnKey(code); return; }
   if (mp.isHost) {
     if (code === 'KeyC') players[0].basicAttack(players[1]);
     if (code === 'KeyV') players[0].useSkill(players[1]);
@@ -5789,6 +5838,7 @@ function mpSendSnapshot() {
     sh: shakeTime,
     fl: screenFlash,
     tm: matchTimer,
+    ag: mpSer(aug),
     rush: busStopRushActive
   });
 }
@@ -5808,6 +5858,10 @@ function mpApplySnapshot(m) {
   screenFlash = m.fl || 0;
   matchTimer = m.tm;
   busStopRushActive = !!m.rush;
+  const prevAug = aug.active;
+  aug = (m.ag && typeof m.ag === 'object') ? Object.assign(augIdle(), mpDeser(m.ag)) : augIdle();
+  if (aug.active && !prevAug) { augCur = [0, 0]; augLocalPick = null; sfx.playUltReady(); }
+  if (!aug.active) augLocalPick = null;
 }
 
 // 대전 종료 시 방장이 최종 상태와 결과를 전달
@@ -5843,17 +5897,24 @@ function mpOnData(m) {
       p1Choice = CHARACTERS[m.p1] ? m.p1 : 0;
       p2Choice = CHARACTERS[m.p2] ? m.p2 : 0;
       randFlags = [!!m.r1, !!m.r2];
+      augmentMode = !!m.aug;
       currentMap = MAPS[m.map] || MAPS[0];
       mp.phase = 'launching';
       mpEnterLaunch(MAPS[m.map] ? m.map : 0, !!m.roulette);
       break;
     case 'start': if (!mp.isHost) mpGuestBeginMatch(); break;
     case 'snap': if (!mp.isHost) mpApplySnapshot(m); break;
+    case 'aug':
+      if (mp.isHost && aug.active && aug.phase === 'pick') augApplyPick(1, m.i);
+      break;
+    case 'augopt':
+      if (!mp.isHost) { augmentMode = !!m.v; if (mp.phase === 'select') mpRenderMapPicker(); }
+      break;
     case 'in':
       if (mp.isHost) mp.remoteKeys = { ArrowLeft: !!m.l, ArrowRight: !!m.r, ArrowUp: !!m.u, ArrowDown: !!m.d };
       break;
     case 'act':
-      if (mp.isHost && gameState === 'PLAYING' && players.length === 2) {
+      if (mp.isHost && gameState === 'PLAYING' && players.length === 2 && !aug.active) {
         if (m.a === 'atk') players[1].basicAttack(players[0]);
         else if (m.a === 'skill') players[1].useSkill(players[0]);
         else if (m.a === 'ult') players[1].useUltimate(players[0]);
@@ -6145,7 +6206,7 @@ bindTouchButton('tc-jump', 'jump', () => { touchUI.aux = true; applyTouchKeys();
 
 // 멀티 대전 중(또는 위치 편집 중)에만 터치 UI 표시 (메뉴에서는 숨김)
 function updateTouchUI() {
-  const show = IS_TOUCH && (touchEditing || (gameState === 'PLAYING' && mp.active));
+  const show = IS_TOUCH && (touchEditing || (gameState === 'PLAYING' && mp.active && !aug.active));
   if (show) {
     // 권기주는 궁이 자동 발동이라 궁극기 버튼을 흐리게 표시
     const me = players[mp.isHost ? 0 : 1];
@@ -6197,6 +6258,290 @@ if (IS_TOUCH) {
   });
 })();
 
+// ========================
+// 🧬 증강 모드: 게임 시간 90·70·50·30초에 게임이 멈추고 1P·2P가 각자 증강을 하나씩 고름
+//  - 증강 추가는 AUGMENTS 배열에 항목만 넣으면 됨 (key: 한 글자, apply: 효과)
+//  - 멀티: 방장이 모드를 정하고, 선택 상태는 스냅샷으로 참가자에게 전달 (참가자 선택은 'aug' 메시지)
+// ========================
+const AUG_TIMES = [90, 70, 50, 30];
+const AUG_SELECT_SEC = 15;   // 선택 제한 시간 (넘기면 자동 선택)
+const AUGMENTS = [
+  { key: 'T', name: '강인한 녀석', desc: '최대체력과 현재 체력을 30 증가시킨다.', color: '#ff6b81',
+    apply(f) { f.maxHp += 30; f.hp += 30; } },
+  { key: 'S', name: '재빠른 녀석', desc: '이동속도가 30% 증가한다.', color: '#ffdd59',
+    apply(f) { f.speedMult += 0.3; } },
+  { key: 'M', name: '똑똑한 녀석', desc: '스킬 쿨타임이 30% 감소한다.', color: '#74b9ff',
+    apply(f) { f.cdMult *= 0.7; f.skillCooldown *= 0.7; } }
+];
+const augByKey = (k) => AUGMENTS.find(a => a.key === k);
+
+let augmentMode = false;   // 선택 창에서 켠 증강 모드 (2인 대전 / 멀티 방)
+let augOn = false;         // 이번 판에서 실제로 적용 중인지 (방장·로컬만 사용)
+let augNext = 0;           // 다음에 열릴 증강 단계
+let augCur = [0, 0];       // 각 패널의 커서 (화면 전용)
+let augLocalPick = null;   // 참가자: 방장 응답을 기다리는 동안 내 선택 표시
+const augIdle = () => ({ active: false, phase: 'pick', level: 0, opts: [[], []], pick: [null, null], timer: 0, revealT: 0 });
+let aug = augIdle();
+
+// 지금 증강 모드가 켜진 판인지 (참가자는 방장이 알려준 값)
+function augEnabledNow() {
+  if (aiMode || trainingMode) return false;
+  return (mp.active && !mp.isHost) ? augmentMode : augOn;
+}
+// 내가 조작할 수 있는 패널인지 (로컬 2인: 둘 다 / 멀티: 내 쪽만)
+function augMine(p) {
+  if (!mp.active) return true;
+  return mp.isHost ? p === 0 : p === 1;
+}
+function augPickOf(p) {
+  if (aug.pick[p] !== null && aug.pick[p] !== undefined) return aug.pick[p];
+  if (mp.active && !mp.isHost && p === 1 && augLocalPick !== null) return augLocalPick;
+  return null;
+}
+
+function augStart(level) {
+  const deal = () => {
+    const keys = AUGMENTS.map(a => a.key);
+    if (keys.length <= 3) return keys;
+    for (let i = keys.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [keys[i], keys[j]] = [keys[j], keys[i]]; }
+    return keys.slice(0, 3);
+  };
+  aug = { active: true, phase: 'pick', level, opts: [deal(), deal()], pick: [null, null], timer: AUG_SELECT_SEC, revealT: 0 };
+  augCur = [0, 0];
+  augLocalPick = null;
+  sfx.playUltReady();
+}
+
+function augApplyPick(p, i) {
+  if (!aug.active || aug.phase !== 'pick' || aug.pick[p] !== null) return;
+  if (!Number.isInteger(i) || i < 0 || i >= aug.opts[p].length) return;
+  aug.pick[p] = i;
+  if (aug.pick[0] !== null && aug.pick[1] !== null) augResolve();
+}
+
+function augResolve() {
+  aug.phase = 'reveal';
+  aug.revealT = 1.4;
+  aug.timer = 0;
+  players.forEach((f, p) => {
+    const a = augByKey(aug.opts[p][aug.pick[p]]);
+    if (!a) return;
+    a.apply(f);
+    f.augSeq += a.key;
+    spawnFloatingText(f.x + f.w / 2, f.y - 30, `🧬 ${a.name}!`, a.color);
+  });
+  sfx.playUltReady();
+}
+
+// 방장/로컬: 멈춘 동안의 진행 (선택 제한 시간, 선택 공개 연출)
+function augTick(dt) {
+  if (aug.phase === 'pick') {
+    aug.timer = Math.max(0, aug.timer - dt);
+    if (aug.timer <= 0) {
+      [0, 1].forEach(p => { if (aug.pick[p] === null) aug.pick[p] = Math.floor(Math.random() * aug.opts[p].length); });
+      augResolve();
+    }
+  } else {
+    aug.revealT -= dt;
+    if (aug.revealT <= 0) aug = augIdle();
+  }
+}
+
+// 키 입력 (로컬 2인: 1P=A/D/C, 2P=←/→/I · 멀티: 내 패널을 A/D(←/→)와 C(Enter)로)
+function augOnKey(code) {
+  if (!aug.active || aug.phase !== 'pick') return;
+  let p = -1, act = null;
+  if (!mp.active) {
+    if (code === 'KeyA') { p = 0; act = -1; } else if (code === 'KeyD') { p = 0; act = 1; } else if (code === 'KeyC') { p = 0; act = 0; }
+    else if (code === 'ArrowLeft') { p = 1; act = -1; } else if (code === 'ArrowRight') { p = 1; act = 1; } else if (code === 'KeyI') { p = 1; act = 0; }
+  } else {
+    p = mp.isHost ? 0 : 1;
+    if (code === 'KeyA' || code === 'ArrowLeft') act = -1;
+    else if (code === 'KeyD' || code === 'ArrowRight') act = 1;
+    else if (code === 'KeyC' || code === 'Enter' || code === 'Space') act = 0;
+  }
+  if (p < 0 || act === null || augPickOf(p) !== null) return;
+  const n = aug.opts[p].length;
+  if (act === 0) augChoose(p, augCur[p]);
+  else { augCur[p] = (augCur[p] + act + n) % n; sfx.playTick(); }
+}
+
+function augChoose(p, i) {
+  if (!aug.active || aug.phase !== 'pick' || !augMine(p) || augPickOf(p) !== null) return;
+  if (i < 0 || i >= aug.opts[p].length) return;
+  sfx.playUI();
+  if (mp.active && !mp.isHost) { augLocalPick = i; mpSend({ t: 'aug', i }); return; }
+  augApplyPick(p, i);
+}
+
+// 카드 위치 (그리기·클릭 공통)
+const AUG_PANEL_X = [40, 532], AUG_PANEL_W = 452, AUG_CARD_W = 138, AUG_CARD_Y = 156, AUG_CARD_H = 300;
+function augCardRect(p, i) {
+  const x0 = AUG_PANEL_X[p] + (AUG_PANEL_W - 3 * AUG_CARD_W - 2 * 8) / 2;
+  return { x: x0 + i * (AUG_CARD_W + 8), y: AUG_CARD_Y, w: AUG_CARD_W, h: AUG_CARD_H };
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (!aug.active || aug.phase !== 'pick' || gameState !== 'PLAYING') return;
+  const r = canvas.getBoundingClientRect();
+  const x = (e.clientX - r.left) * canvas.width / r.width;
+  const y = (e.clientY - r.top) * canvas.height / r.height;
+  for (let p = 0; p < 2; p++) {
+    if (!augMine(p)) continue;
+    for (let i = 0; i < aug.opts[p].length; i++) {
+      const c = augCardRect(p, i);
+      if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) { augCur[p] = i; augChoose(p, i); return; }
+    }
+  }
+});
+
+// 증강 아이콘 (간단한 도형으로 그림): T=하트, S=번개, M=전구
+function drawAugIcon(c, key, cx, cy, r) {
+  const a = augByKey(key);
+  c.save();
+  c.translate(cx, cy);
+  c.fillStyle = 'rgba(10, 12, 20, 0.9)';
+  c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = a ? a.color : '#fff';
+  c.lineWidth = Math.max(2, r * 0.12);
+  c.stroke();
+  const u = r / 10;
+  c.fillStyle = a ? a.color : '#fff';
+  if (key === 'T') {
+    c.beginPath();
+    c.moveTo(0, 6.2 * u);
+    c.bezierCurveTo(-9 * u, -0.5 * u, -5.5 * u, -7 * u, 0, -3 * u);
+    c.bezierCurveTo(5.5 * u, -7 * u, 9 * u, -0.5 * u, 0, 6.2 * u);
+    c.fill();
+  } else if (key === 'S') {
+    c.beginPath();
+    c.moveTo(1.8 * u, -7 * u); c.lineTo(-4.5 * u, 1 * u); c.lineTo(-0.3 * u, 1 * u);
+    c.lineTo(-1.8 * u, 7 * u); c.lineTo(4.8 * u, -1.6 * u); c.lineTo(0.6 * u, -1.6 * u);
+    c.closePath(); c.fill();
+  } else if (key === 'M') {
+    c.beginPath(); c.arc(0, -1.6 * u, 4.6 * u, 0, Math.PI * 2); c.fill();
+    c.fillRect(-2.6 * u, 3 * u, 5.2 * u, 1.8 * u);
+    c.fillRect(-1.8 * u, 5.4 * u, 3.6 * u, 1.6 * u);
+    c.strokeStyle = a.color; c.lineWidth = Math.max(1.5, u * 0.9);
+    for (let k = -1; k <= 1; k++) {
+      const ang = -Math.PI / 2 + k * 0.95;
+      c.beginPath();
+      c.moveTo(Math.cos(ang) * 6.6 * u, -1.6 * u + Math.sin(ang) * 6.6 * u);
+      c.lineTo(Math.cos(ang) * 8.6 * u, -1.6 * u + Math.sin(ang) * 8.6 * u);
+      c.stroke();
+    }
+  }
+  c.restore();
+}
+
+function augWrap(text, maxW) {
+  const words = text.split(' ');
+  const lines = [];
+  let cur = '';
+  words.forEach(w => {
+    const t = cur ? cur + ' ' + w : w;
+    if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t;
+  });
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+function drawAugOverlay() {
+  const W = canvas.width, H = canvas.height;
+  ctx.save();
+  ctx.fillStyle = 'rgba(8, 10, 18, 0.86)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center';
+  ctx.lineJoin = 'round';
+  ctx.font = '900 34px "Noto Sans KR"';
+  ctx.lineWidth = 7; ctx.strokeStyle = '#000';
+  ctx.strokeText('🧬 증강 선택!', W / 2, 52);
+  ctx.fillStyle = '#d6d1ff';
+  ctx.fillText('🧬 증강 선택!', W / 2, 52);
+  ctx.font = '700 15px "Noto Sans KR"';
+  ctx.fillStyle = '#a4b0be';
+  const stage = `${AUG_TIMES[aug.level] || ''}초 증강 (${aug.level + 1}/${AUG_TIMES.length})`;
+  ctx.fillText(aug.phase === 'pick' ? `${stage} · 남은 시간 ${Math.ceil(aug.timer)}초` : `${stage} · 선택 완료!`, W / 2, 78);
+  if (aug.phase === 'pick') {
+    ctx.fillStyle = '#2f3542'; ctx.fillRect(W / 2 - 150, 88, 300, 6);
+    ctx.fillStyle = aug.timer <= 5 ? '#ff4757' : '#a29bfe';
+    ctx.fillRect(W / 2 - 150, 88, 300 * Math.max(0, aug.timer / AUG_SELECT_SEC), 6);
+  }
+
+  for (let p = 0; p < 2; p++) {
+    const f = players[p];
+    const px = AUG_PANEL_X[p];
+    const mine = augMine(p);
+    const picked = augPickOf(p);
+    const reveal = aug.phase === 'reveal';
+    ctx.fillStyle = 'rgba(30, 34, 50, 0.7)';
+    ctx.fillRect(px, 108, AUG_PANEL_W, 442);
+    ctx.strokeStyle = p === 0 ? '#ff4757' : '#1e90ff';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(px, 108, AUG_PANEL_W, 442);
+    ctx.textAlign = 'center';
+    ctx.font = '900 19px "Noto Sans KR"';
+    ctx.fillStyle = p === 0 ? '#ff6b7a' : '#4aa8ff';
+    ctx.fillText(`${p + 1}P · ${f ? f.name : ''}`, px + AUG_PANEL_W / 2, 136);
+
+    for (let i = 0; i < aug.opts[p].length; i++) {
+      const a = augByKey(aug.opts[p][i]);
+      if (!a) continue;
+      const c = augCardRect(p, i);
+      const showChoice = mine || reveal;            // 상대 선택은 공개 전까지 숨김
+      const isPicked = showChoice && picked === i;
+      const isCursor = mine && picked === null && !reveal && augCur[p] === i;
+      const dim = showChoice && picked !== null && !isPicked;
+      ctx.save();
+      ctx.globalAlpha = dim ? 0.35 : 1;
+      ctx.fillStyle = isPicked ? 'rgba(60, 52, 110, 0.98)' : 'rgba(20, 22, 34, 0.96)';
+      ctx.fillRect(c.x, c.y, c.w, c.h);
+      ctx.lineWidth = isPicked || isCursor ? 4 : 2;
+      ctx.strokeStyle = isPicked ? '#ffdd59' : (isCursor ? a.color : '#3c4257');
+      if (isPicked || isCursor) { ctx.shadowColor = isPicked ? '#ffdd59' : a.color; ctx.shadowBlur = 16; }
+      ctx.strokeRect(c.x, c.y, c.w, c.h);
+      ctx.shadowBlur = 0;
+      drawAugIcon(ctx, a.key, c.x + c.w / 2, c.y + 62, 38);
+      ctx.textAlign = 'center';
+      ctx.font = '900 17px "Noto Sans KR"';
+      ctx.fillStyle = a.color;
+      ctx.fillText(a.name, c.x + c.w / 2, c.y + 135);
+      ctx.font = '700 13px "Noto Sans KR"';
+      ctx.fillStyle = '#dfe4ea';
+      augWrap(a.desc, c.w - 18).forEach((ln, k) => ctx.fillText(ln, c.x + c.w / 2, c.y + 165 + k * 19));
+      if (isPicked) {
+        ctx.font = '900 14px "Noto Sans KR"';
+        ctx.fillStyle = '#ffdd59';
+        ctx.fillText('✔ 선택!', c.x + c.w / 2, c.y + c.h - 16);
+      }
+      ctx.restore();
+    }
+
+    ctx.textAlign = 'center';
+    ctx.font = '700 14px "Noto Sans KR"';
+    let msg, col = '#a4b0be';
+    if (reveal) { msg = '선택 완료!'; col = '#7bed9f'; }
+    else if (mine && picked !== null) { msg = mp.active ? '✔ 선택 완료! 상대를 기다리는 중...' : '✔ 선택 완료!'; col = '#7bed9f'; }
+    else if (mine) {
+      if (IS_TOUCH) msg = '카드를 눌러 선택하세요';
+      else if (mp.active) msg = 'A/D(←/→)로 고르고 C(Enter)로 확정 · 클릭도 가능';
+      else msg = p === 0 ? 'A / D 로 고르고 C 로 확정 (클릭도 가능)' : '← / → 로 고르고 I 로 확정 (클릭도 가능)';
+      col = '#ffdd59';
+    } else msg = (aug.pick[p] !== null && aug.pick[p] !== undefined) ? '✔ 선택 완료' : '상대가 선택 중...';
+    ctx.fillStyle = col;
+    ctx.fillText(msg, px + AUG_PANEL_W / 2, 490);
+    // 이미 가진 증강
+    if (f && f.augSeq) {
+      ctx.font = '700 12px "Noto Sans KR"';
+      ctx.fillStyle = '#a4b0be';
+      ctx.fillText('보유 증강', px + AUG_PANEL_W / 2, 520);
+      const n = f.augSeq.length;
+      for (let k = 0; k < n; k++) drawAugIcon(ctx, f.augSeq[k], px + AUG_PANEL_W / 2 + (k - (n - 1) / 2) * 30, 536, 11);
+    }
+  }
+  ctx.restore();
+}
+
 function startMatch() {
   // 랜덤 선택은 대전이 시작될 때 실제 캐릭터로 확정 (멀티는 방장이 미리 정해서 보냄)
   if (!mp.active) randFlags = [p1Choice === RANDOM_IDX, p2Choice === RANDOM_IDX];
@@ -6225,6 +6570,11 @@ function startMatch() {
   }
   matchTimer = MATCH_DURATION;
   lastSecondTick = MATCH_DURATION;
+  augOn = augmentMode && !aiMode && !trainingMode;
+  augNext = 0;
+  aug = augIdle();
+  augCur = [0, 0];
+  augLocalPick = null;
   gameState = 'PLAYING';
   sfx.startBGM();
   randFlags.forEach((isRand, i) => {
@@ -7291,6 +7641,9 @@ function update(dt) {
   if (mp.active && !mp.isHost) return; // 멀티 참가자는 화면만 그림 (게임 진행은 방장이 담당)
   if (gameState !== 'PLAYING') return;
 
+  // 증강 선택 중에는 모든 캐릭터·오브젝트·타이머가 멈춤
+  if (aug.active) { augTick(dt); return; }
+
   if (aiMode && players.length === 2) aiTick(dt);
 
   // 훈련장: 시간 무제한, 허수아비 체력 무한(받은 데미지 기록), 나도 죽지 않게 회복
@@ -7314,6 +7667,13 @@ function update(dt) {
   }
   if (matchTimer <= 0) {
     handleTimeOver();
+    return;
+  }
+  if (augOn && augNext < AUG_TIMES.length && matchTimer <= AUG_TIMES[augNext] && players.length === 2) {
+    matchTimer = AUG_TIMES[augNext];
+    lastSecondTick = AUG_TIMES[augNext];
+    augStart(augNext);
+    augNext++;
     return;
   }
 
@@ -8148,6 +8508,15 @@ function drawHUD() {
     ctx.fillText(label, canvas.width / 2, badgeY + 17);
   }
 
+  // 증강 모드: 다음 증강까지 남은 시간
+  if (augEnabledNow() && !trainingMode) {
+    const nextT = AUG_TIMES.find(t => matchTimer > t + 0.001);
+    ctx.textAlign = 'center';
+    ctx.font = '700 12px "Noto Sans KR", sans-serif';
+    ctx.fillStyle = '#a29bfe';
+    ctx.fillText(nextT ? `🧬 다음 증강: 게임시간 ${nextT}초` : '🧬 증강 모드', canvas.width / 2, 18 + 66 + 6 + 26 + 16);
+  }
+
   if (trainingMode) {
     const bx = canvas.width / 2 - 95, by = 124;
     ctx.fillStyle = 'rgba(18, 20, 29, 0.88)'; ctx.fillRect(bx, by, 190, 62);
@@ -8168,7 +8537,7 @@ function drawPlayerHUD(p, x, y, isRight) {
   const barH = 22;
 
   ctx.fillStyle = 'rgba(18, 20, 29, 0.78)';
-  ctx.fillRect(x - 10, y - 10, barW + 20, 96);
+  ctx.fillRect(x - 10, y - 10, barW + 20, 96 + (p.augSeq ? 30 : 0));
 
   ctx.fillStyle = p.playerNum === 1 ? '#ff4757' : '#1e90ff';
   ctx.font = '900 16px "Noto Sans KR"';
@@ -8219,6 +8588,12 @@ function drawPlayerHUD(p, x, y, isRight) {
     : '스킬: 준비 완료!';
   ctx.fillStyle = p.id === 'sumjin' ? (p.shieldTimer > 0 || p.money >= 12000 ? '#7bed9f' : '#a4b0be') : (p.skillCooldown > 0 ? '#a4b0be' : '#7bed9f');
   ctx.fillText(skillText, isRight ? x + barW : x, y + 76);
+  // 선택한 증강 아이콘 (스킬 상태 글자 아래)
+  if (p.augSeq) {
+    for (let k = 0; k < p.augSeq.length; k++) {
+      drawAugIcon(ctx, p.augSeq[k], isRight ? x + barW - 11 - k * 26 : x + 11 + k * 26, y + 98, 10);
+    }
+  }
 
   ctx.textAlign = isRight ? 'left' : 'right';
   const ultKeyHint = (p.playerNum === 1) ? 'B' : 'P';
@@ -8603,6 +8978,7 @@ function draw() {
     }
 
     if (!inFinisher) drawHUD();
+    if (aug.active && gameState === 'PLAYING') drawAugOverlay();
   }
 
   ctx.restore();
