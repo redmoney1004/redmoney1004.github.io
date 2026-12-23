@@ -639,13 +639,36 @@
     color: #fff;
   }
 
-  .map-opt-btn.aug-btn { border-color: #a29bfe; color: #d6d1ff; }
-  .map-opt-btn.aug-btn.aug-on {
-    background: #6c5ce7;
-    color: #fff;
-    border-color: #a29bfe;
-    box-shadow: 0 0 12px rgba(162, 155, 254, 0.6);
+  .cs-screen > .aug-side {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 124px;
+    padding: 14px 8px;
+    border-radius: 14px;
+    border: 3px solid #a29bfe;
+    background: #1b1f2b;
+    color: #d6d1ff;
+    font-family: 'Noto Sans KR', sans-serif;
+    font-weight: 900;
+    text-align: center;
+    line-height: 1.4;
+    cursor: pointer;
+    z-index: 12;
+    transition: all 0.12s;
   }
+  .aug-side:hover:not(:disabled) { box-shadow: 0 0 16px rgba(162, 155, 254, 0.7); }
+  .aug-side:disabled { cursor: default; }
+  .aug-side .as-title { display: block; font-size: 16px; }
+  .aug-side .as-state {
+    display: block; margin-top: 10px; padding: 6px 0;
+    border-radius: 20px; background: #2f3542; color: #a4b0be; font-size: 15px;
+  }
+  .aug-side .as-desc { display: block; margin-top: 10px; font-size: 11px; font-weight: 700; color: #a4b0be; }
+  .aug-side.on { background: #6c5ce7; color: #fff; box-shadow: 0 0 20px rgba(162, 155, 254, 0.75); }
+  .aug-side.on .as-state { background: #2ed573; color: #12141d; }
+  .aug-side.on .as-desc { color: #e6e3ff; }
 
   .map-opt-btn.selected {
     background: #2ed573;
@@ -1355,6 +1378,7 @@
         <div class="cs-banner" id="sel-banner-p2"><div class="cs-name"></div><div class="cs-role"></div></div>
       </div>
     </div>
+    <button id="aug-toggle-2p" class="aug-side" type="button"></button>
     <div class="cs-cards" id="char-grid"></div>
     <div class="cs-hint">카드 좌클릭 = 1P 선택 · 우클릭(또는 Shift+클릭) = 2P 선택</div>
     <div class="map-picker-bar" style="margin-bottom:0; padding:6px 14px;">
@@ -1388,13 +1412,13 @@
       <div class="mp-box">
         <div class="mp-box-title">방 참가</div>
         <div class="mp-box-desc">친구에게 받은 방 코드를 입력하세요.</div>
-        <input id="mp-code-input" class="mp-input" type="text" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false">
+        <input id="mp-code-input" class="mp-input" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="000" autocomplete="off" spellcheck="false">
         <button id="btn-mp-join" class="btn mp-small-btn" type="button">참가하기</button>
       </div>
     </div>
     <div id="mp-room-box" class="mp-room-box hidden">
       <div>방 코드 (친구에게 알려주세요)</div>
-      <div id="mp-room-code" class="mp-room-code">-----</div>
+      <div id="mp-room-code" class="mp-room-code">---</div>
     </div>
     <div id="mp-status" class="mp-status"></div>
     <button id="btn-mp-menu-back" class="btn btn-secondary mp-small-btn" type="button">이전</button>
@@ -1419,6 +1443,7 @@
         <div class="cs-banner" id="mp-banner-2p"><div class="cs-name"></div><div class="cs-role"></div></div>
       </div>
     </div>
+    <button id="aug-toggle-mp" class="aug-side" type="button"></button>
     <div class="cs-cards" id="mp-char-grid"></div>
     <div class="map-picker-bar" style="margin-bottom:0; padding:6px 14px;">
       <div class="map-picker-title">🗺️ 맵</div>
@@ -3044,19 +3069,7 @@ function renderMapPicker() {
     });
     container.appendChild(btn);
   });
-  if (!aiMode) {
-    const ab = document.createElement('button');
-    ab.type = 'button';
-    ab.className = 'map-opt-btn aug-btn' + (augmentMode ? ' aug-on' : '');
-    ab.textContent = augmentMode ? '🧬 증강 모드 ON (끄기)' : '🧬 증강 모드 활성화';
-    ab.title = '게임 시간 90·70·50·30초에 증강을 하나씩 고릅니다';
-    ab.addEventListener('click', () => {
-      sfx.playUI();
-      augmentMode = !augmentMode;
-      renderMapPicker();
-    });
-    container.appendChild(ab);
-  }
+  renderAugToggle();
 }
 
 function initSelectScreen() {
@@ -3447,10 +3460,13 @@ class Fighter {
     this.slowTimer = 0;
     this.invTextTimer = 0;
 
-    // 증강 모드: 선택한 증강 기록(T=강인 S=재빠름 M=똑똑) / 이동속도 배율 / 스킬 쿨타임 배율
+    // 증강 모드: 선택한 증강 기록 / 이동속도 배율 / 스킬 쿨타임 배율
     this.augSeq = '';
     this.speedMult = 1;
     this.cdMult = 1;
+    this.crisisUsed = false;   // 위기의 순간 사용 여부
+    this.charmPull = 2.1;      // 매혹당했을 때 끌려가는 속도
+    this.vomitAlt = false;     // 한승우 강화 평타: 두 번에 한 번 토사물 2개
 
     // 권기주 전용 상태
     this.kickTimer = 0;
@@ -3485,6 +3501,11 @@ class Fighter {
     this.noMoneyTimer = 0;   // 돈 부족 안내 문구 간격
     if (this.id === 'sumjin') { this.w = 84; this.h = 58; this.y = GROUND_Y - this.h; }
   }
+
+  has(k) { return this.augSeq.includes(k); }
+  get chargeMax() { return this.id === 'kkulbok' && this.has('1') ? 2.0 : 1.5; }
+  // 받는 피해 (강철 같은 육체: 10% 감소)
+  damageTaken(amount) { return this.has('I') ? Math.round(amount * 9) / 10 : amount; }
 
   sjNoMoney(cost) {
     if (this.noMoneyTimer > 0) return;
@@ -3523,13 +3544,14 @@ class Fighter {
     if (crowd.hitCooldowns[this.playerNum] > 0 || gameState !== 'PLAYING' || this.invincible) return;
     crowd.hitCooldowns[this.playerNum] = 0.8;
     sfx.playHit();
-    this.hp = Math.max(0, this.hp - 3);
+    const hurt = this.damageTaken(3);
+    this.hp = Math.max(0, this.hp - hurt);
     this.hitFlashTimer = 0.15;
     const pushDir = (this.x + this.w / 2) < (crowd.x + crowd.w / 2) ? -1 : 1;
     this.vx = pushDir * 4.5;
     this.vy = -3.0;
     this.onGround = false;
-    spawnFloatingText(this.x + this.w / 2, this.y - 12, "-3 (군중 충돌!)", "#70a1ff");
+    spawnFloatingText(this.x + this.w / 2, this.y - 12, `-${hurt} (군중 충돌!)`, "#70a1ff");
     if (this.hp <= 0) {
       const winnerNum = this.playerNum === 1 ? 2 : 1;
       endMatch(winnerNum, 'K.O.!');
@@ -3538,6 +3560,13 @@ class Fighter {
 
   update(dt, opponent) {
     this.idlePhase += dt * 4.2;
+    if (this.has('E') && !this.crisisUsed && this.hp > 0 && this.hp <= this.maxHp * 0.3) {
+      this.crisisUsed = true;
+      const heal = Math.round(this.maxHp * 0.15);
+      this.hp = Math.min(this.maxHp, this.hp + heal);
+      sfx.playEat();
+      spawnFloatingText(this.x + this.w / 2, this.y - 34, `✚ 위기의 순간! +${heal}`, '#55efc4');
+    }
     if (this.id === 'sumjin') {
       this.money += SJ_INCOME * dt;   // 패시브: 초당 2,500원
       if (this.shieldTimer > 0) this.shieldTimer = Math.max(0, this.shieldTimer - dt);
@@ -3632,7 +3661,7 @@ class Fighter {
 
     if (this.isRolling) {
       this.rollAngle += this.rollDir * 0.25;
-      this.vx = this.rollDir * 11.5 * this.mapSpeedMultiplier * (this.slowTimer > 0 ? 0.9 : 1) * this.kkSpeedMod;
+      this.vx = this.rollDir * 11.5 * (this.has('2') ? 1.25 : 1) * this.mapSpeedMultiplier * (this.slowTimer > 0 ? 0.9 : 1) * this.kkSpeedMod;
 
       if (jumpKey && this.onGround && this.noJumpTimer <= 0 && this.mountedDebuff <= 0) {
         this.stopRolling();
@@ -3647,7 +3676,7 @@ class Fighter {
           this.onGround = false;
           shakeTime = 0.25;
           spawnFloatingText(opponent.x + opponent.w / 2, opponent.y - 18, "스트라이크 롤링!", "#a29bfe");
-          this.dealDamage(opponent, 8, this.rollDir * 7, -4.5);
+          this.dealDamage(opponent, this.has('2') ? 12 : 8, this.rollDir * 7, -4.5);
         }
       }
     } else if (this.isIncapacitated) {
@@ -3657,7 +3686,7 @@ class Fighter {
         const dirToOpp = opponent.x > this.x ? 1 : -1;
         this.facing = dirToOpp;
         if (Math.abs(opponent.x - this.x) > 45) {
-          this.vx = dirToOpp * 2.1;
+          this.vx = dirToOpp * this.charmPull;
         } else {
           this.vx *= 0.7;
         }
@@ -3812,7 +3841,7 @@ class Fighter {
       this.attackAnimTimer = 0.22;
       sfx.playThrow();
       [[0, 1], [canvas.width, -1]].forEach(([x, dir]) => {
-        effects.push({ type: 'rose_side', owner: this.playerNum, x, dir, timer: 3, maxTimer: 3, dmg: 5, hit: false });
+        effects.push({ type: 'rose_side', owner: this.playerNum, x, dir, timer: 3, maxTimer: 3, dmg: this.has('2') ? 7 : 5, spd: this.has('2') ? 850 : 680, hit: false });
       });
       return;
     }
@@ -3820,7 +3849,7 @@ class Fighter {
     this.attackCooldown = 0.9;
     this.attackAnimTimer = 0.22;
     sfx.playThrow();
-    effects.push({ type: 'rose_fall', kind: 'rain', owner: this.playerNum, x: opponent.x + opponent.w / 2, r: 80, fall, timer: fall + 0.45, maxTimer: fall + 0.45, dmg: 5, hit: false });
+    effects.push({ type: 'rose_fall', kind: 'rain', owner: this.playerNum, x: opponent.x + opponent.w / 2, r: this.has('1') ? 96 : 80, dbl: this.has('1'), fall, timer: fall + 0.45, maxTimer: fall + 0.45, dmg: 5, hit: false });
   }
 
   basicAttack(opponent) {
@@ -3837,6 +3866,7 @@ class Fighter {
 
       const startX = this.facing === 1 ? this.x + this.w : this.x - 24;
       const startY = this.y + 34;
+      const wheelUp = this.has('1');
       projectiles.push({
         type: 'wheel',
         owner: this.playerNum,
@@ -3844,11 +3874,11 @@ class Fighter {
         y: startY,
         w: 27,
         h: 27,
-        vx: this.facing * 11,
+        vx: this.facing * 11 * (wheelUp ? 1.4 : 1),
         vy: 0,
         straightTime: 0.28,
         angle: 0,
-        damage: 4,
+        damage: wheelUp ? 6 : 4,
         knockbackX: this.facing * 3,
         knockbackY: -2.5
       });
@@ -3857,7 +3887,8 @@ class Fighter {
       this.attackAnimTimer = 0.2;
       sfx.playSwing();
 
-      const reach = Math.round(56 * 1.3);
+      const bagUp = this.has('1');
+      const reach = Math.round(56 * 1.3 * (bagUp ? 1.2 : 1));
       const hitBox = {
         x: this.facing === 1 ? this.x + this.w - 10 : this.x - reach + 10,
         y: this.y + 10,
@@ -3867,6 +3898,7 @@ class Fighter {
 
       effects.push({
         type: 'bag_swing',
+        sc: bagUp ? 1.2 : 1,
         x: hitBox.x + hitBox.w / 2,
         y: hitBox.y + hitBox.h / 2,
         facing: this.facing,
@@ -3875,66 +3907,73 @@ class Fighter {
       });
 
       if (checkAABB(hitBox, opponent)) {
-        this.dealDamage(opponent, 3, this.facing * 4.2, -2.8);
+        this.dealDamage(opponent, bagUp ? 6 : 3, this.facing * 4.2, -2.8, 1, true);
       }
     } else if (this.id === 'seungwoo') {
       this.attackCooldown = 0.45;
       this.attackAnimTimer = 0.22;
       sfx.playPuke();
       const vw = 22;
-      projectiles.push({
-        type: 'vomit',
-        owner: this.playerNum,
-        x: this.facing === 1 ? this.x + this.w - 6 : this.x - vw + 6,
-        y: this.y + 16,
-        w: vw,
-        h: 14,
-        vx: this.facing * (Math.random() * 10 - 1),
-        vy: -(5 + Math.random() * 9),
-        angle: 0,
-        damage: 4 + (this.birdTimer > 0 ? 4 : 0),
-        knockbackX: this.facing * 3,
-        knockbackY: -2.5
-      });
-      if (this.birdTimer > 0) {
-        const vp = projectiles[projectiles.length - 1];
-        const sx = vp.x + vp.w / 2;
-        const sy = vp.y + vp.h / 2;
-        let dx = (opponent.x + opponent.w / 2) - sx;
-        let dy = (opponent.y + opponent.h / 2) - sy;
-        const dist = Math.hypot(dx, dy) || 1;
-        const errAng = Math.random() * Math.PI * 2;
-        const errRad = Math.sqrt(Math.random()) * dist * 0.7;
-        dx += Math.cos(errAng) * errRad;
-        dy += Math.sin(errAng) * errRad;
-        const len = Math.hypot(dx, dy) || 1;
-        vp.vx = dx / len * 13;
-        vp.vy = dy / len * 13;
-        vp.straight = true;
-        vp.knockbackX = (dx >= 0 ? 1 : -1) * 3;
+      // 강화 평타: 토사물 개수 +50% (두 번에 한 번 2개)
+      let shots = 1;
+      if (this.has('1')) { this.vomitAlt = !this.vomitAlt; if (this.vomitAlt) shots = 2; }
+      for (let n = 0; n < shots; n++) {
+        projectiles.push({
+          type: 'vomit',
+          owner: this.playerNum,
+          x: this.facing === 1 ? this.x + this.w - 6 : this.x - vw + 6,
+          y: this.y + 16,
+          w: vw,
+          h: 14,
+          vx: this.facing * (Math.random() * 10 - 1),
+          vy: -(5 + Math.random() * 9),
+          angle: 0,
+          damage: 4 + (this.birdTimer > 0 ? 4 : 0),
+          ground: this.has('1') ? 20 : 15,
+          knockbackX: this.facing * 3,
+          knockbackY: -2.5
+        });
+        if (this.birdTimer > 0) {
+          const vp = projectiles[projectiles.length - 1];
+          const sx = vp.x + vp.w / 2;
+          const sy = vp.y + vp.h / 2;
+          let dx = (opponent.x + opponent.w / 2) - sx;
+          let dy = (opponent.y + opponent.h / 2) - sy;
+          const dist = Math.hypot(dx, dy) || 1;
+          const errAng = Math.random() * Math.PI * 2;
+          const errRad = Math.sqrt(Math.random()) * dist * 0.7;
+          dx += Math.cos(errAng) * errRad;
+          dy += Math.sin(errAng) * errRad;
+          const len = Math.hypot(dx, dy) || 1;
+          vp.vx = dx / len * 13;
+          vp.vy = dy / len * 13;
+          vp.straight = true;
+          vp.knockbackX = (dx >= 0 ? 1 : -1) * 3;
+        }
       }
     } else if (this.id === 'youngmin') {
       this.attackCooldown = 0.42;
       this.attackAnimTimer = 0.24;
+      const signSc = this.has('1') ? 1.3 : 1;
 
       // 상대가 에붸벱에 매혹된 상태라면 표지판을 투척
       if (opponent.charmTimer > 0) {
         sfx.playThrow();
-        const signW = 48;
-        const signH = 48;
+        const signW = Math.round(48 * signSc);
+        const signH = Math.round(48 * signSc);
         // 매혹 상태에서는 표지판을 좌우 양방향으로 동시에 투척
         [-1, 1].forEach(dir => {
           projectiles.push({
             type: 'ym_sign',
             owner: this.playerNum,
             x: dir === 1 ? this.x + this.w : this.x - signW,
-            y: this.y + 28,
+            y: this.y + 28 - (signH - 48) / 2,
             w: signW,
             h: signH,
             vx: dir * 10.5,
             vy: -0.6,
             angle: 0,
-            damage: 2,
+            damage: this.has('1') ? 6 : 2,
             knockbackX: dir * 4.5,
             knockbackY: -2.6
           });
@@ -3945,7 +3984,7 @@ class Fighter {
 
       sfx.playSwing();
       // 일반 상태에서는 양옆을 동시에 표지판으로 후려침
-      const sideReach = 64;
+      const sideReach = Math.round(64 * signSc);
       const leftBox = {
         x: this.x - sideReach + 8,
         y: this.y + 6,
@@ -3961,15 +4000,16 @@ class Fighter {
 
       effects.push({
         type: 'ym_sign_swing',
+        sc: signSc,
         owner: this,
         timer: 0.22,
         maxTimer: 0.22
       });
 
       if (checkAABB(leftBox, opponent)) {
-        this.dealDamage(opponent, 2, -4.5, -2.6);
+        this.dealDamage(opponent, 2, -4.5, -2.6, 1, true);
       } else if (checkAABB(rightBox, opponent)) {
-        this.dealDamage(opponent, 2, 4.5, -2.6);
+        this.dealDamage(opponent, 2, 4.5, -2.6, 1, true);
       }
     }
   }
@@ -3984,15 +4024,15 @@ class Fighter {
   cancelCharge() { this.charging = false; this.chargeTime = 0; }
   releaseAttack(opponent) {
     if (this.id !== 'kkulbok' || !this.charging) return;
-    const t = Math.min(1.5, this.chargeTime);
+    const t = Math.min(this.chargeMax, this.chargeTime);
     this.cancelCharge();
     if (this.isIncapacitated || this.isRolling) return;
     this.fireBeam(opponent, t);
   }
   // <발싸>: 차징 비율(0~1)에 따라 데미지 2~30, 사거리·굵기도 함께 커지는 직선 레이저(오줌)
   fireBeam(opponent, t) {
-    const ratio = t / 1.5;
-    const dmg = Math.round(2 + 28 * ratio);
+    const ratio = t / this.chargeMax;
+    const dmg = Math.round(2 + 28 * ratio) + (this.has('1') && ratio >= 1 ? 10 : 0);
     const range = Math.round(240 + 760 * ratio);
     const thick = Math.round(8 + 14 * ratio);
     this.attackCooldown = 0.45;
@@ -4003,7 +4043,7 @@ class Fighter {
     const beam = { x: this.facing === 1 ? originX : originX - range, y: originY - thick / 2, w: range, h: thick };
     effects.push({ type: 'pee_beam', x: beam.x, y: beam.y, w: beam.w, h: beam.h, facing: this.facing, timer: 0.3, maxTimer: 0.3, power: ratio });
     if (checkAABB(beam, opponent)) {
-      if (this.dealDamage(opponent, dmg, this.facing * (3 + 5 * ratio), -2 - 2 * ratio) && ratio >= 0.5) {
+      if (this.dealDamage(opponent, dmg, this.facing * (3 + 5 * ratio), -2 - 2 * ratio, 1, true) && ratio >= 0.5) {
         shakeTime = Math.max(shakeTime, 0.15 + 0.2 * ratio);
       }
     }
@@ -4031,10 +4071,10 @@ class Fighter {
       if (this.shieldTimer > 0) return;
       if (this.money < SJ_SHIELD_COST) { this.sjNoMoney(SJ_SHIELD_COST); return; }
       this.money -= SJ_SHIELD_COST;
-      this.shieldTimer = SJ_SHIELD_TIME;
+      this.shieldTimer = SJ_SHIELD_TIME + (this.has('2') ? 1 : 0);
       this.attackAnimTimer = 0.2;
       sfx.playUltReady();
-      spawnFloatingText(this.x + this.w / 2, this.y - 28, '🍲 재첩재첩재첩! 3초 무적 (-20,000원)', '#9be15d');
+      spawnFloatingText(this.x + this.w / 2, this.y - 28, `🍲 재첩재첩재첩! ${this.shieldTimer}초 무적 (-20,000원)`, '#9be15d');
       return;
     }
     if (this.id === 'jangmi') {
@@ -4052,11 +4092,16 @@ class Fighter {
       sfx.playPoop();
       const px = Math.max(30, Math.min(canvas.width - 30, this.x + this.w / 2));
       puddles.push({ kind: 'poop', x: px, timer: 20, maxTimer: 20, owner: this.playerNum, stepped: false });
+      if (this.has('2')) {   // 강화 스킬: 앞쪽에 하나 더 (벽에 막히면 뒤쪽)
+        let px2 = px + this.facing * 90;
+        if (px2 < 30 || px2 > canvas.width - 30) px2 = px - this.facing * 90;
+        puddles.push({ kind: 'poop', x: px2, timer: 20, maxTimer: 20, owner: this.playerNum, stepped: false });
+      }
       spawnFloatingText(this.x + this.w / 2, this.y - 22, '💩 똥!', '#c68642');
       return;
     }
     if (this.id === 'hyekyung') {
-      this.skillCooldown = 8.0;
+      this.skillCooldown = this.has('2') ? 10.0 : 8.0;
       this.attackAnimTimer = 0.3;
       sfx.playBusHorn();
 
@@ -4095,9 +4140,10 @@ class Fighter {
         this.dealDamage(opponent, 10, this.facing * 4, -3.2);
         const isLookingAtBus = (opponent.facing === -this.facing);
         if (isLookingAtBus) {
-          opponent.stunTimer = 1.0;
+          const stunSec = this.has('2') ? 2 : 1;
+          opponent.stunTimer = stunSec;
           sfx.playStun();
-          spawnFloatingText(opponent.x + opponent.w / 2, opponent.y - 25, "눈뽕 기절! (1초)", "#ffdd59");
+          spawnFloatingText(opponent.x + opponent.w / 2, opponent.y - 25, `눈뽕 기절! (${stunSec}초)`, "#ffdd59");
         } else {
           spawnFloatingText(opponent.x + opponent.w / 2, opponent.y - 25, "뒤돌아서 기절 회피!", "#7bed9f");
         }
@@ -4131,7 +4177,7 @@ class Fighter {
         this.skillCooldown = 6.0;
         this.attackAnimTimer = 0.25;
         const before = this.hp;
-        this.hp = Math.min(this.maxHp, this.hp + 10);
+        this.hp = Math.min(this.maxHp, this.hp + (this.has('2') ? 20 : 10));
         sfx.playEat();
         spawnFloatingText(this.x + this.w / 2, this.y - 22, `냠냠쩝쩝! +${Math.ceil(this.hp - before)}`, "#7bed9f");
       } else {
@@ -4165,9 +4211,11 @@ class Fighter {
         spawnFloatingText(opponent.x + opponent.w / 2, opponent.y - 28, "무적!", "#ffffff");
       } else if (checkAABB(hitBox, opponent)) {
         opponent.stunTimer = 0;
-        opponent.charmTimer = 2.0;
+        const charmSec = this.has('2') ? 3 : 2;
+        opponent.charmTimer = charmSec;
+        opponent.charmPull = 2.1 * (this.has('2') ? 1.3 : 1);
         sfx.playCharm();
-        spawnFloatingText(opponent.x + opponent.w / 2, opponent.y - 28, "♥ 매혹됨! (2초) ♥", "#ff85a2");
+        spawnFloatingText(opponent.x + opponent.w / 2, opponent.y - 28, `♥ 매혹됨! (${charmSec}초) ♥`, "#ff85a2");
       }
     }
   }
@@ -4309,7 +4357,7 @@ class Fighter {
     }
   }
 
-  dealDamage(target, amount, kbX, kbY, ultGainMultiplier = 1) {
+  dealDamage(target, amount, kbX, kbY, ultGainMultiplier = 1, basic = false) {
     if (target.invincible) {
       if (target.invTextTimer <= 0) {
         target.invTextTimer = 0.5;
@@ -4322,7 +4370,11 @@ class Fighter {
     const prevSelfUlt = this.ultGauge;
     const prevTargetUlt = target.ultGauge;
 
-    target.hp = Math.max(0, target.hp - amount);
+    // 증강 보정: 전투의 달인(평타) → 분노의 일격(체력 30% 이하) → 상대의 강철 같은 육체
+    if (basic && this.has('A')) amount *= 1.2;
+    if (this.has('R') && this.hp <= this.maxHp * 0.3) amount *= 1.25;
+    amount = target.damageTaken(Math.round(amount * 10) / 10);
+    target.hp = Math.max(0, Math.round((target.hp - amount) * 10) / 10);
     if (!target.isRolling) {
       target.vx = kbX;
       target.vy = kbY;
@@ -4387,10 +4439,12 @@ class Fighter {
   kijooSkill() {
     if (this.dismounted || this.kickTimer > 0 || this.skillCooldown > 0) return;
     this.skillCooldown = 5.0;
-    this.ballsOut = this.ballCount;
+    const count = this.ballCount + (this.has('2') ? 1 : 0);
+    const spd = this.has('1') ? 1.25 : 1;
+    this.ballsOut = count;
     sfx.playThrow();
     const speeds = [8.5, 11.5, 6.5, 13, 9.5, 7.5];
-    for (let j = 0; j < this.ballCount; j++) {
+    for (let j = 0; j < count; j++) {
       const dir = (j % 3 === 2) ? -this.facing : this.facing;
       projectiles.push({
         type: 'kj_ball',
@@ -4399,7 +4453,9 @@ class Fighter {
         y: this.y + 4,
         w: 60,
         h: 60,
-        vx: dir * Math.min(20, speeds[j % speeds.length] * 1.3),
+        vx: dir * Math.min(20, speeds[j % speeds.length] * 1.3) * spd,
+        spd,
+        damage: this.has('2') ? 11 : 8,
         vy: -8,
         bounceVy: 25 + (j % 3) * 3,
         bounces: 0,
@@ -4409,7 +4465,7 @@ class Fighter {
         angle: 0
       });
     }
-    spawnFloatingText(this.x + this.w / 2, this.y - 24, this.ballCount > 1 ? `짐볼 ${this.ballCount}개 날리기!` : "짐볼 날리기!", "#74b9ff");
+    spawnFloatingText(this.x + this.w / 2, this.y - 24, count > 1 ? `짐볼 ${count}개 날리기!` : "짐볼 날리기!", "#74b9ff");
   }
 
   // 발차기 진행(포물선으로 날아가 발차기 후 짐볼로 복귀). 진행 중이면 true
@@ -4446,7 +4502,7 @@ class Fighter {
       if (checkAABB(box, opponent)) {
         this.kickHitDone = true;
         sfx.playKick();
-        if (this.dealDamage(opponent, 5, this.kickDir * 5, -3.5)) this.kijooAddHit();
+        if (this.dealDamage(opponent, this.has('1') ? 8 : 5, this.kickDir * 5, -3.5, 1, true)) this.kijooAddHit();
       }
     }
     if (this.kickTimer === 0) {
@@ -4661,7 +4717,7 @@ class Fighter {
       let animOffsetY = 0;
 
       if (this.charging) {
-        const r = Math.min(1, this.chargeTime / 1.5);
+        const r = Math.min(1, this.chargeTime / this.chargeMax);
         animScaleX = 1.06 + r * 0.1;
         animScaleY = 0.92 - r * 0.1;
         animOffsetX = (Math.random() - 0.5) * 3 * (0.3 + r);
@@ -4737,7 +4793,7 @@ class Fighter {
       }
 
       if (this.charging) {
-        const r = Math.min(1, this.chargeTime / 1.5);
+        const r = Math.min(1, this.chargeTime / this.chargeMax);
         ctx.fillStyle = `rgba(255, 228, 92, ${0.12 + r * 0.25})`;
         ctx.beginPath();
         ctx.arc(0, -30, 26 + r * 26, 0, Math.PI * 2);
@@ -4769,7 +4825,7 @@ class Fighter {
       ctx.fillText('슬로우', this.x + this.w / 2, this.y - 26);
     }
     if (this.charging) {
-      const r = Math.min(1, this.chargeTime / 1.5);
+      const r = Math.min(1, this.chargeTime / this.chargeMax);
       const bw = 60;
       const bx = this.x + this.w / 2 - bw / 2;
       const by = this.y - 44;
@@ -4847,7 +4903,7 @@ window.addEventListener('keydown', (e) => {
   const isFirstPress = !keys[e.code];
   keys[e.code] = true;
 
-  if (aug.active) { if (isFirstPress) augOnKey(e.code); return; }
+  if (aug.active) return;   // 증강 선택 중에는 키 입력 무시 (마우스로만 선택)
 
   if (mp.active) {
     if (isFirstPress) mpOnKeyDown(e.code);
@@ -5164,10 +5220,7 @@ function mpLoadPeerJs() {
 }
 
 function mpRandomCode() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let c = '';
-  for (let i = 0; i < 5; i++) c += chars[Math.floor(Math.random() * chars.length)];
-  return c;
+  return String(Math.floor(Math.random() * 1000)).padStart(3, '0');   // 000~999 (3자리 숫자)
 }
 
 function mpCloseNet() {
@@ -5231,7 +5284,7 @@ function mpFailMenu(err) {
     return;
   }
   document.getElementById('mp-room-box').classList.add('hidden');
-  document.getElementById('mp-room-code').textContent = '-----';
+  document.getElementById('mp-room-code').textContent = '---';
   mpSetStatus(msg, '#ff6b81');
 }
 
@@ -5394,7 +5447,7 @@ function mpTryHostId(attempt) {
   });
   peer.on('error', (err) => {
     if (mp.peer !== peer) return;
-    if (err && err.type === 'unavailable-id' && attempt < 5 && !mp.active) {
+    if (err && err.type === 'unavailable-id' && attempt < 30 && !mp.active) {
       mp.peer = null;
       try { peer.destroy(); } catch (e) {}
       mpTryHostId(attempt + 1);
@@ -5437,8 +5490,8 @@ function mpJoinAttempt(peer, code, attempt) {
 
 async function mpJoinRoom() {
   if (mp.busy) return;
-  const code = (mpCodeInput.value || '').trim().toUpperCase();
-  if (code.length !== 5) { mpSetStatus('방 코드 5자리를 입력해 주세요.', '#ff6b81'); return; }
+  const code = (mpCodeInput.value || '').replace(/\D/g, '');
+  if (!/^\d{3}$/.test(code)) { mpSetStatus('방 코드 3자리 숫자를 입력해 주세요.', '#ff6b81'); return; }
   mp.busy = true;
   mpSetStatus('서버에 연결 중...');
   try { await mpLoadPeerJs(); } catch (e) { mp.busy = false; mpFailMenu(e); return; }
@@ -5462,7 +5515,7 @@ function openMultiplayerMenu() {
     mpMenuScreen.classList.remove('hidden');
     gameState = 'MP_MENU';
     document.getElementById('mp-room-box').classList.add('hidden');
-    document.getElementById('mp-room-code').textContent = '-----';
+    document.getElementById('mp-room-code').textContent = '---';
     mpSetStatus('');
     mpCodeInput.value = '';
   });
@@ -5477,6 +5530,7 @@ window.addEventListener('keydown', (e) => {
     document.getElementById('btn-to-lobby').click();
   }
 });
+mpCodeInput.addEventListener('input', () => { mpCodeInput.value = mpCodeInput.value.replace(/\D/g, '').slice(0, 3); });
 mpCodeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { sfx.playUI(); mpJoinRoom(); } });
 document.getElementById('btn-mp-menu-back').addEventListener('click', () => {
   sfx.playUI();
@@ -5538,26 +5592,7 @@ function mpRenderMapPicker() {
     span.textContent = `방장이 정한 맵: ${found.label}`;
     box.appendChild(span);
   }
-  // 증강 모드 (방장만 켜고 끌 수 있음)
-  if (mp.isHost) {
-    const ab = document.createElement('button');
-    ab.type = 'button';
-    ab.className = 'map-opt-btn aug-btn' + (augmentMode ? ' aug-on' : '');
-    ab.textContent = augmentMode ? '🧬 증강 모드 ON (끄기)' : '🧬 증강 모드 활성화';
-    ab.title = '게임 시간 90·70·50·30초에 증강을 하나씩 고릅니다';
-    ab.addEventListener('click', () => {
-      sfx.playUI();
-      augmentMode = !augmentMode;
-      mpSend({ t: 'augopt', v: augmentMode });
-      mpRenderMapPicker();
-    });
-    box.appendChild(ab);
-  } else {
-    const sp = document.createElement('span');
-    sp.style.cssText = 'margin-left:10px; font-weight:900; font-size:14px; color:' + (augmentMode ? '#a29bfe' : '#6c7388') + ';';
-    sp.textContent = augmentMode ? '🧬 증강 모드 ON (방장 설정)' : '🧬 증강 모드 OFF';
-    box.appendChild(sp);
-  }
+  renderAugToggle();
 }
 
 function mpRenderSelect() {
@@ -5767,7 +5802,7 @@ function mpGuestBeginMatch() {
 // ---- 대전 중 입력
 function mpOnKeyDown(code) {
   if (gameState !== 'PLAYING' || players.length !== 2) return;
-  if (aug.active) { augOnKey(code); return; }
+  if (aug.active) return;
   if (mp.isHost) {
     if (code === 'KeyC') players[0].basicAttack(players[1]);
     if (code === 'KeyV') players[0].useSkill(players[1]);
@@ -5860,7 +5895,7 @@ function mpApplySnapshot(m) {
   busStopRushActive = !!m.rush;
   const prevAug = aug.active;
   aug = (m.ag && typeof m.ag === 'object') ? Object.assign(augIdle(), mpDeser(m.ag)) : augIdle();
-  if (aug.active && !prevAug) { augCur = [0, 0]; augLocalPick = null; sfx.playUltReady(); }
+  if (aug.active && !prevAug) { augCur = [-1, -1]; augLocalPick = null; sfx.playUltReady(); }
   if (!aug.active) augLocalPick = null;
 }
 
@@ -6260,28 +6295,79 @@ if (IS_TOUCH) {
 
 // ========================
 // 🧬 증강 모드: 게임 시간 90·70·50·30초에 게임이 멈추고 1P·2P가 각자 증강을 하나씩 고름
-//  - 증강 추가는 AUGMENTS 배열에 항목만 넣으면 됨 (key: 한 글자, apply: 효과)
+//  - 공통 증강은 AUGMENTS, 캐릭터 전용 증강은 CHAR_AUGMENTS에 추가 (key: 한 글자)
+//  - 즉시 효과는 apply, 전투 중 효과는 코드에서 fighter.has(key)로 확인. 전용: '1'=강화 평타, '2'=강화 스킬
 //  - 멀티: 방장이 모드를 정하고, 선택 상태는 스냅샷으로 참가자에게 전달 (참가자 선택은 'aug' 메시지)
 // ========================
 const AUG_TIMES = [90, 70, 50, 30];
-const AUG_SELECT_SEC = 15;   // 선택 제한 시간 (넘기면 자동 선택)
+const AUG_SELECT_SEC = 30;   // 선택 제한 시간 (넘기면 자동 선택)
 const AUGMENTS = [
-  { key: 'T', name: '강인한 녀석', desc: '최대체력과 현재 체력을 30 증가시킨다.', color: '#ff6b81',
+  { key: 'T', name: '강인한 녀석', desc: '최대체력과 현재체력이 30 증가한다.', color: '#ff6b81',
     apply(f) { f.maxHp += 30; f.hp += 30; } },
-  { key: 'S', name: '재빠른 녀석', desc: '이동속도가 30% 증가한다.', color: '#ffdd59',
-    apply(f) { f.speedMult += 0.3; } },
-  { key: 'M', name: '똑똑한 녀석', desc: '스킬 쿨타임이 30% 감소한다.', color: '#74b9ff',
-    apply(f) { f.cdMult *= 0.7; f.skillCooldown *= 0.7; } }
+  { key: 'S', name: '날렵한 몸놀림', desc: '이동속도가 15% 증가한다.', color: '#ffdd59',
+    apply(f) { f.speedMult *= 1.15; } },
+  { key: 'I', name: '강철 같은 육체', desc: '받는 모든 피해가 10% 감소한다.', color: '#b2bec3' },
+  { key: 'R', name: '분노의 일격', desc: '체력이 30% 이하일 때 공격력이 25% 증가한다.', color: '#ff7f50' },
+  { key: 'A', name: '전투의 달인', desc: '평타의 공격력이 20% 증가한다.', color: '#7bed9f' },
+  { key: 'C', name: '빠른 재충전', desc: '스킬의 재사용 대기시간이 20% 감소한다.', color: '#74b9ff',
+    apply(f) { f.cdMult *= 0.8; f.skillCooldown *= 0.8; } },
+  { key: 'E', name: '위기의 순간', desc: '체력이 30% 이하가 되면 즉시 최대체력의 15%를 회복한다. (한 경기 1회)', color: '#55efc4' }
 ];
-const augByKey = (k) => AUGMENTS.find(a => a.key === k);
+const CHAR_AUG_DESC = {
+  hyekyung: ['운전대의 비행 속도가 40% 증가하고 공격력이 2 증가한다.', '쌍라이트의 기절 시간이 1초 증가한다. 대신 스킬의 재사용 대기시간이 2초 증가한다.'],
+  sangjin: ['볼링 가방의 공격력이 3 증가하고 공격 범위가 20% 증가한다.', '구르는 동안 이동속도가 25% 증가하고 돌진 공격력이 4 증가한다.'],
+  youngmin: ['표지판의 공격 범위가 30% 증가한다. 매혹 상태의 상대에게 표지판을 던질 때 공격력이 4 증가한다.', '매혹 지속시간이 1초 증가하고 상대를 끌어당기는 힘이 30% 강해진다.'],
+  seungwoo: ['토사물을 뿌리는 개수가 50% 증가한다. 바닥에 남는 시간도 5초 증가한다.', '토사물을 먹었을 때 회복하는 체력이 10 증가한다.'],
+  kijoo: ['발차기의 공격력이 3 증가하고 짐볼의 비행 속도가 25% 증가한다.', '날아가는 짐볼의 개수가 1개 증가하고 짐볼 하나당 공격력이 3 증가한다.'],
+  kkulbok: ['평타를 최대 시간까지 차징하면 공격력이 10 증가한다. 최대 차징에 필요한 시간이 0.5초 증가한다.', '똥의 설치 개수가 1개 증가한다. 기존 똥이 사라지기 전에 새로운 똥을 설치할 수 있다.'],
+  jangmi: ['장밋비의 장미 개수가 2배 증가하고 공격 범위가 20% 증가한다.', '꽃 무더기의 공격력이 2 증가하고 날아가는 속도가 25% 증가한다.'],
+  sumjin: ['재첩국 아기의 공격력이 1 증가하고 공격 주기가 25% 빨라진다.', '재첩국으로 몸을 둘러싸는 무적 시간이 1초 증가한다.']
+};
+const augByKey = (k, charId) => {
+  if (k === '1' || k === '2') {
+    return { key: k, name: k === '1' ? '강화 평타' : '강화 스킬', color: k === '1' ? '#ff9ff3' : '#a29bfe', own: true,
+      desc: (CHAR_AUG_DESC[charId] || [])[Number(k) - 1] || '' };
+  }
+  return AUGMENTS.find(a => a.key === k);
+};
+// 이 캐릭터에게 나올 수 있는 증강 (이미 고른 것은 제외. 섬진강은 스킬 쿨타임이 없어 '빠른 재충전' 제외)
+const augPool = (f) => AUGMENTS.map(a => a.key)
+  .concat(CHAR_AUG_DESC[f.id] ? ['1', '2'] : [])
+  .filter(k => !f.augSeq.includes(k) && !(k === 'C' && f.id === 'sumjin'));
 
 let augmentMode = false;   // 선택 창에서 켠 증강 모드 (2인 대전 / 멀티 방)
 let augOn = false;         // 이번 판에서 실제로 적용 중인지 (방장·로컬만 사용)
 let augNext = 0;           // 다음에 열릴 증강 단계
-let augCur = [0, 0];       // 각 패널의 커서 (화면 전용)
+let augCur = [-1, -1];     // 각 패널에서 마우스가 올라간 카드 (화면 전용)
 let augLocalPick = null;   // 참가자: 방장 응답을 기다리는 동안 내 선택 표시
 const augIdle = () => ({ active: false, phase: 'pick', level: 0, opts: [[], []], pick: [null, null], timer: 0, revealT: 0 });
 let aug = augIdle();
+
+// 선택 창 왼쪽의 증강 모드 버튼 (2인 대전 / 멀티 방). 멀티에서는 방장만 누를 수 있음
+function renderAugToggle() {
+  const fill = (btn, canClick, hintOff) => {
+    if (!btn) return;
+    btn.classList.toggle('on', augmentMode);
+    btn.disabled = !canClick;
+    const hint = augmentMode ? (canClick ? '클릭하면 끕니다' : '방장이 켠 모드입니다') : hintOff;
+    btn.innerHTML = `<span class="as-title">🧬 증강 모드</span><span class="as-state">${augmentMode ? 'ON' : 'OFF'}</span><span class="as-desc">${hint}</span>`;
+  };
+  const b2 = document.getElementById('aug-toggle-2p');
+  if (b2) { b2.classList.toggle('hidden', !!aiMode); fill(b2, true, '클릭해서 활성화<br>90·70·50·30초에<br>증강을 고릅니다'); }
+  fill(document.getElementById('aug-toggle-mp'), mp.isHost, mp.isHost ? '클릭해서 활성화<br>90·70·50·30초에<br>증강을 고릅니다' : '방장이 설정합니다');
+}
+document.getElementById('aug-toggle-2p').addEventListener('click', () => {
+  sfx.playUI();
+  augmentMode = !augmentMode;
+  renderAugToggle();
+});
+document.getElementById('aug-toggle-mp').addEventListener('click', () => {
+  if (!mp.isHost) return;
+  sfx.playUI();
+  augmentMode = !augmentMode;
+  mpSend({ t: 'augopt', v: augmentMode });
+  renderAugToggle();
+});
 
 // 지금 증강 모드가 켜진 판인지 (참가자는 방장이 알려준 값)
 function augEnabledNow() {
@@ -6300,14 +6386,13 @@ function augPickOf(p) {
 }
 
 function augStart(level) {
-  const deal = () => {
-    const keys = AUGMENTS.map(a => a.key);
-    if (keys.length <= 3) return keys;
+  const deal = (f) => {
+    const keys = augPool(f);
     for (let i = keys.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [keys[i], keys[j]] = [keys[j], keys[i]]; }
     return keys.slice(0, 3);
   };
-  aug = { active: true, phase: 'pick', level, opts: [deal(), deal()], pick: [null, null], timer: AUG_SELECT_SEC, revealT: 0 };
-  augCur = [0, 0];
+  aug = { active: true, phase: 'pick', level, opts: [deal(players[0]), deal(players[1])], pick: [null, null], timer: AUG_SELECT_SEC, revealT: 0 };
+  augCur = [-1, -1];
   augLocalPick = null;
   sfx.playUltReady();
 }
@@ -6321,12 +6406,12 @@ function augApplyPick(p, i) {
 
 function augResolve() {
   aug.phase = 'reveal';
-  aug.revealT = 1.4;
+  aug.revealT = 1.6;
   aug.timer = 0;
   players.forEach((f, p) => {
-    const a = augByKey(aug.opts[p][aug.pick[p]]);
+    const a = augByKey(aug.opts[p][aug.pick[p]], f.id);
     if (!a) return;
-    a.apply(f);
+    if (a.apply) a.apply(f);
     f.augSeq += a.key;
     spawnFloatingText(f.x + f.w / 2, f.y - 30, `🧬 ${a.name}!`, a.color);
   });
@@ -6347,28 +6432,12 @@ function augTick(dt) {
   }
 }
 
-// 키 입력 (로컬 2인: 1P=A/D/C, 2P=←/→/I · 멀티: 내 패널을 A/D(←/→)와 C(Enter)로)
-function augOnKey(code) {
-  if (!aug.active || aug.phase !== 'pick') return;
-  let p = -1, act = null;
-  if (!mp.active) {
-    if (code === 'KeyA') { p = 0; act = -1; } else if (code === 'KeyD') { p = 0; act = 1; } else if (code === 'KeyC') { p = 0; act = 0; }
-    else if (code === 'ArrowLeft') { p = 1; act = -1; } else if (code === 'ArrowRight') { p = 1; act = 1; } else if (code === 'KeyI') { p = 1; act = 0; }
-  } else {
-    p = mp.isHost ? 0 : 1;
-    if (code === 'KeyA' || code === 'ArrowLeft') act = -1;
-    else if (code === 'KeyD' || code === 'ArrowRight') act = 1;
-    else if (code === 'KeyC' || code === 'Enter' || code === 'Space') act = 0;
-  }
-  if (p < 0 || act === null || augPickOf(p) !== null) return;
-  const n = aug.opts[p].length;
-  if (act === 0) augChoose(p, augCur[p]);
-  else { augCur[p] = (augCur[p] + act + n) % n; sfx.playTick(); }
-}
+// 증강 선택은 마우스(터치) 클릭으로만 함 (키보드 입력은 선택 중 무시)
 
 function augChoose(p, i) {
   if (!aug.active || aug.phase !== 'pick' || !augMine(p) || augPickOf(p) !== null) return;
   if (i < 0 || i >= aug.opts[p].length) return;
+  if (augAnimAge() < AUG_INPUT_LOCK) return;   // 등장 연출 중에는 실수 클릭 방지
   sfx.playUI();
   if (mp.active && !mp.isHost) { augLocalPick = i; mpSend({ t: 'aug', i }); return; }
   augApplyPick(p, i);
@@ -6381,8 +6450,7 @@ function augCardRect(p, i) {
   return { x: x0 + i * (AUG_CARD_W + 8), y: AUG_CARD_Y, w: AUG_CARD_W, h: AUG_CARD_H };
 }
 
-canvas.addEventListener('pointerdown', (e) => {
-  if (!aug.active || aug.phase !== 'pick' || gameState !== 'PLAYING') return;
+function augCardAt(e) {
   const r = canvas.getBoundingClientRect();
   const x = (e.clientX - r.left) * canvas.width / r.width;
   const y = (e.clientY - r.top) * canvas.height / r.height;
@@ -6390,12 +6458,25 @@ canvas.addEventListener('pointerdown', (e) => {
     if (!augMine(p)) continue;
     for (let i = 0; i < aug.opts[p].length; i++) {
       const c = augCardRect(p, i);
-      if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) { augCur[p] = i; augChoose(p, i); return; }
+      if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) return { p, i };
     }
   }
+  return null;
+}
+canvas.addEventListener('pointerdown', (e) => {
+  if (!aug.active || aug.phase !== 'pick' || gameState !== 'PLAYING') return;
+  const hit = augCardAt(e);
+  if (hit) { augCur[hit.p] = hit.i; augChoose(hit.p, hit.i); }
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!aug.active || gameState !== 'PLAYING') { if (canvas.style.cursor) canvas.style.cursor = ''; return; }
+  const hit = aug.phase === 'pick' ? augCardAt(e) : null;
+  augCur = [-1, -1];
+  if (hit && augPickOf(hit.p) === null) augCur[hit.p] = hit.i;
+  canvas.style.cursor = hit && augPickOf(hit.p) === null ? 'pointer' : '';
 });
 
-// 증강 아이콘 (간단한 도형으로 그림): T=하트, S=번개, M=전구
+// 증강 아이콘 (간단한 도형으로 그림)
 function drawAugIcon(c, key, cx, cy, r) {
   const a = augByKey(key);
   c.save();
@@ -6418,18 +6499,43 @@ function drawAugIcon(c, key, cx, cy, r) {
     c.moveTo(1.8 * u, -7 * u); c.lineTo(-4.5 * u, 1 * u); c.lineTo(-0.3 * u, 1 * u);
     c.lineTo(-1.8 * u, 7 * u); c.lineTo(4.8 * u, -1.6 * u); c.lineTo(0.6 * u, -1.6 * u);
     c.closePath(); c.fill();
-  } else if (key === 'M') {
-    c.beginPath(); c.arc(0, -1.6 * u, 4.6 * u, 0, Math.PI * 2); c.fill();
-    c.fillRect(-2.6 * u, 3 * u, 5.2 * u, 1.8 * u);
-    c.fillRect(-1.8 * u, 5.4 * u, 3.6 * u, 1.6 * u);
-    c.strokeStyle = a.color; c.lineWidth = Math.max(1.5, u * 0.9);
-    for (let k = -1; k <= 1; k++) {
-      const ang = -Math.PI / 2 + k * 0.95;
-      c.beginPath();
-      c.moveTo(Math.cos(ang) * 6.6 * u, -1.6 * u + Math.sin(ang) * 6.6 * u);
-      c.lineTo(Math.cos(ang) * 8.6 * u, -1.6 * u + Math.sin(ang) * 8.6 * u);
-      c.stroke();
-    }
+  } else if (key === 'I') {          // 방패
+    c.beginPath();
+    c.moveTo(0, -6.8 * u); c.lineTo(5.8 * u, -4.4 * u);
+    c.quadraticCurveTo(5.4 * u, 3.6 * u, 0, 7 * u);
+    c.quadraticCurveTo(-5.4 * u, 3.6 * u, -5.8 * u, -4.4 * u);
+    c.closePath(); c.fill();
+  } else if (key === 'R') {          // 불꽃
+    c.beginPath();
+    c.moveTo(0.6 * u, -7.4 * u);
+    c.bezierCurveTo(1.6 * u, -3.4 * u, 6 * u, -2.6 * u, 5 * u, 2 * u);
+    c.bezierCurveTo(4.2 * u, 8.4 * u, -5 * u, 8.4 * u, -5.4 * u, 1.8 * u);
+    c.bezierCurveTo(-5.6 * u, -1 * u, -3.6 * u, -2.6 * u, -3 * u, -3.8 * u);
+    c.bezierCurveTo(-1.6 * u, -1.8 * u, -1.2 * u, -4.8 * u, 0.6 * u, -7.4 * u);
+    c.fill();
+  } else if (key === 'A') {          // 칼
+    c.rotate(Math.PI / 4);
+    c.beginPath(); c.moveTo(0, -7.6 * u); c.lineTo(1.7 * u, -5.2 * u); c.lineTo(1.7 * u, 2.4 * u); c.lineTo(-1.7 * u, 2.4 * u); c.lineTo(-1.7 * u, -5.2 * u); c.closePath(); c.fill();
+    c.fillRect(-4.2 * u, 2.4 * u, 8.4 * u, 1.6 * u);
+    c.fillRect(-1 * u, 4 * u, 2 * u, 3.4 * u);
+  } else if (key === 'C') {          // 회전 화살표
+    c.strokeStyle = a.color; c.lineWidth = 2 * u;
+    c.beginPath(); c.arc(0, 0, 4.8 * u, -0.2 * Math.PI, 1.45 * Math.PI); c.stroke();
+    c.beginPath(); c.moveTo(3.4 * u, -4.6 * u); c.lineTo(-1.2 * u, -7.2 * u); c.lineTo(-1 * u, -2.2 * u); c.closePath(); c.fill();
+  } else if (key === 'E') {          // 회복 십자
+    c.fillRect(-2 * u, -6 * u, 4 * u, 12 * u);
+    c.fillRect(-6 * u, -2 * u, 12 * u, 4 * u);
+  } else if (key === '1' || key === '2') {   // 전용: 별 (평타 1개, 스킬 2겹)
+    const star = (rad, col) => {
+      c.fillStyle = col; c.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const ang = -Math.PI / 2 + k * Math.PI / 5, q = (k % 2 ? rad * 0.45 : rad) * u;
+        c.lineTo(Math.cos(ang) * q, Math.sin(ang) * q);
+      }
+      c.closePath(); c.fill();
+    };
+    star(7.4, a.color);
+    if (key === '2') star(3.4, '#ffffff');
   }
   c.restore();
 }
@@ -6446,18 +6552,49 @@ function augWrap(text, maxW) {
   return lines;
 }
 
+// 등장 연출: 화면 쪽 시계만 사용 (멀티 참가자도 똑같이 보임)
+const AUG_INPUT_LOCK = 1000;   // ms, 카드가 다 나오기 전에는 클릭 무시
+let augAnim = { level: -1, t0: 0 };
+const augAnimAge = () => (augAnim.level === aug.level ? performance.now() - augAnim.t0 : 0);
+const augEase = (age, start, dur) => { const q = Math.max(0, Math.min(1, (age - start) / dur)); return 1 - Math.pow(1 - q, 3); };
+const augBack = (age, start, dur) => { const q = Math.max(0, Math.min(1, (age - start) / dur)) - 1; return 1 + 2.4 * q * q * q + 1.4 * q * q; };
+
 function drawAugOverlay() {
   const W = canvas.width, H = canvas.height;
+  if (augAnim.level !== aug.level) augAnim = { level: aug.level, t0: performance.now() };
+  const age = augAnimAge();
+  const fadeOut = aug.phase === 'reveal' ? Math.max(0, Math.min(1, aug.revealT / 0.35)) : 1;   // 닫힐 때 서서히 사라짐
   ctx.save();
+  ctx.globalAlpha = augEase(age, 0, 450) * fadeOut;
   ctx.fillStyle = 'rgba(8, 10, 18, 0.86)';
   ctx.fillRect(0, 0, W, H);
+  // 화면이 어두워지며 가운데에서 빛줄기가 퍼짐
+  if (age < 800) {
+    const q = augEase(age, 0, 600);
+    ctx.save();
+    ctx.globalAlpha = (1 - augEase(age, 400, 400)) * 0.8;
+    ctx.fillStyle = '#a29bfe';
+    const h = 10 * (1 - q) + 2;
+    ctx.fillRect(W / 2 - W / 2 * q, H / 2 - h / 2, W * q, h);
+    ctx.restore();
+  }
   ctx.textAlign = 'center';
   ctx.lineJoin = 'round';
+  // 제목: 화면 가운데에 크게 나타났다가 위로 올라감
+  ctx.save();
+  const move = augEase(age, 380, 340);
+  const sc = (0.4 + 0.6 * augBack(age, 60, 320)) * (1.5 - 0.5 * move);
+  ctx.globalAlpha = augEase(age, 60, 200) * fadeOut;
+  ctx.translate(W / 2, H / 2 + (52 - H / 2) * move);
+  ctx.scale(sc, sc);
   ctx.font = '900 34px "Noto Sans KR"';
   ctx.lineWidth = 7; ctx.strokeStyle = '#000';
-  ctx.strokeText('🧬 증강 선택!', W / 2, 52);
+  ctx.strokeText('🧬 증강 선택!', 0, 0);
   ctx.fillStyle = '#d6d1ff';
-  ctx.fillText('🧬 증강 선택!', W / 2, 52);
+  ctx.fillText('🧬 증강 선택!', 0, 0);
+  ctx.restore();
+
+  ctx.globalAlpha = augEase(age, 650, 300) * fadeOut;
   ctx.font = '700 15px "Noto Sans KR"';
   ctx.fillStyle = '#a4b0be';
   const stage = `${AUG_TIMES[aug.level] || ''}초 증강 (${aug.level + 1}/${AUG_TIMES.length})`;
@@ -6474,6 +6611,12 @@ function drawAugOverlay() {
     const mine = augMine(p);
     const picked = augPickOf(p);
     const reveal = aug.phase === 'reveal';
+    // 패널은 양옆에서 밀려 들어옴
+    const slide = augEase(age, 450, 380);
+    const panelA = slide * fadeOut;
+    ctx.save();
+    ctx.globalAlpha = panelA;
+    ctx.translate((p === 0 ? -1 : 1) * (1 - slide) * 220, 0);
     ctx.fillStyle = 'rgba(30, 34, 50, 0.7)';
     ctx.fillRect(px, 108, AUG_PANEL_W, 442);
     ctx.strokeStyle = p === 0 ? '#ff4757' : '#1e90ff';
@@ -6485,7 +6628,7 @@ function drawAugOverlay() {
     ctx.fillText(`${p + 1}P · ${f ? f.name : ''}`, px + AUG_PANEL_W / 2, 136);
 
     for (let i = 0; i < aug.opts[p].length; i++) {
-      const a = augByKey(aug.opts[p][i]);
+      const a = augByKey(aug.opts[p][i], f && f.id);
       if (!a) continue;
       const c = augCardRect(p, i);
       const showChoice = mine || reveal;            // 상대 선택은 공개 전까지 숨김
@@ -6493,7 +6636,14 @@ function drawAugOverlay() {
       const isCursor = mine && picked === null && !reveal && augCur[p] === i;
       const dim = showChoice && picked !== null && !isPicked;
       ctx.save();
-      ctx.globalAlpha = dim ? 0.35 : 1;
+      // 카드는 한 장씩 아래에서 튀어오름
+      const st = 620 + i * 110;
+      const pop = augBack(age, st, 330);
+      const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+      ctx.translate(cx, cy + (1 - pop) * 70);
+      ctx.scale(0.85 + 0.15 * pop, 0.85 + 0.15 * pop);
+      ctx.translate(-cx, -cy);
+      ctx.globalAlpha = (dim ? 0.35 : 1) * augEase(age, st, 200) * fadeOut;
       ctx.fillStyle = isPicked ? 'rgba(60, 52, 110, 0.98)' : 'rgba(20, 22, 34, 0.96)';
       ctx.fillRect(c.x, c.y, c.w, c.h);
       ctx.lineWidth = isPicked || isCursor ? 4 : 2;
@@ -6502,6 +6652,12 @@ function drawAugOverlay() {
       ctx.strokeRect(c.x, c.y, c.w, c.h);
       ctx.shadowBlur = 0;
       drawAugIcon(ctx, a.key, c.x + c.w / 2, c.y + 62, 38);
+      if (a.own) {
+        ctx.textAlign = 'center';
+        ctx.font = '900 11px "Noto Sans KR"';
+        ctx.fillStyle = a.color;
+        ctx.fillText('★ 전용 ★', c.x + c.w / 2, c.y + 17);
+      }
       ctx.textAlign = 'center';
       ctx.font = '900 17px "Noto Sans KR"';
       ctx.fillStyle = a.color;
@@ -6523,9 +6679,7 @@ function drawAugOverlay() {
     if (reveal) { msg = '선택 완료!'; col = '#7bed9f'; }
     else if (mine && picked !== null) { msg = mp.active ? '✔ 선택 완료! 상대를 기다리는 중...' : '✔ 선택 완료!'; col = '#7bed9f'; }
     else if (mine) {
-      if (IS_TOUCH) msg = '카드를 눌러 선택하세요';
-      else if (mp.active) msg = 'A/D(←/→)로 고르고 C(Enter)로 확정 · 클릭도 가능';
-      else msg = p === 0 ? 'A / D 로 고르고 C 로 확정 (클릭도 가능)' : '← / → 로 고르고 I 로 확정 (클릭도 가능)';
+      msg = IS_TOUCH ? '카드를 눌러 선택하세요' : '마우스로 카드를 클릭해서 선택하세요';
       col = '#ffdd59';
     } else msg = (aug.pick[p] !== null && aug.pick[p] !== undefined) ? '✔ 선택 완료' : '상대가 선택 중...';
     ctx.fillStyle = col;
@@ -6538,6 +6692,7 @@ function drawAugOverlay() {
       const n = f.augSeq.length;
       for (let k = 0; k < n; k++) drawAugIcon(ctx, f.augSeq[k], px + AUG_PANEL_W / 2 + (k - (n - 1) / 2) * 30, 536, 11);
     }
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -6573,7 +6728,8 @@ function startMatch() {
   augOn = augmentMode && !aiMode && !trainingMode;
   augNext = 0;
   aug = augIdle();
-  augCur = [0, 0];
+  augAnim = { level: -1, t0: 0 };
+  augCur = [-1, -1];
   augLocalPick = null;
   gameState = 'PLAYING';
   sfx.startBGM();
@@ -7791,7 +7947,7 @@ function update(dt) {
         pd.stepped = true;
         victim.slowTimer = 0.5;
         spawnFloatingText(victim.x + victim.w / 2, victim.y - 22, "토사물 밟음! 슬로우", "#a3cb38");
-        owner.dealDamage(victim, 1, victim.vx, 0);
+        owner.dealDamage(victim, 1, victim.vx, 0, 1, true);
       }
     }
   }
@@ -7818,11 +7974,12 @@ function update(dt) {
 
       if (hitPlayer) {
         sfx.playHit();
-        hitPlayer.hp = Math.max(0, hitPlayer.hp - proj.damage);
+        const hurt = hitPlayer.damageTaken(proj.damage);
+        hitPlayer.hp = Math.max(0, hitPlayer.hp - hurt);
         hitPlayer.hitFlashTimer = 0.16;
         hitPlayer.vy = -3.5;
         hitPlayer.onGround = false;
-        spawnFloatingText(hitPlayer.x + hitPlayer.w / 2, hitPlayer.y - 12, `-${proj.damage} (볼링공!)`, "#ffdd59");
+        spawnFloatingText(hitPlayer.x + hitPlayer.w / 2, hitPlayer.y - 12, `-${hurt} (볼링공!)`, "#ffdd59");
         projectiles.splice(i, 1);
         if (hitPlayer.hp <= 0) {
           const winnerNum = hitPlayer.playerNum === 1 ? 2 : 1;
@@ -7859,13 +8016,13 @@ function update(dt) {
           if (proj.bounces >= 5) { proj.phase = 'return'; proj.vy = 0; }
           else {
             proj.vy = -proj.bounceVy;
-            proj.vx = Math.sign(proj.vx || 1) * Math.min(22, Math.abs(proj.vx) * 1.15);
+            proj.vx = Math.sign(proj.vx || 1) * Math.min(22 * (proj.spd || 1), Math.abs(proj.vx) * 1.15);
           }
         }
         if (!proj.hitDone && !target.invincible && checkAABB(proj, target)) {
           proj.hitDone = true;
           const kdir = proj.vx >= 0 ? 1 : -1;
-          attacker.dealDamage(target, 8, kdir * 5, -5);
+          attacker.dealDamage(target, proj.damage, kdir * 5, -5);
         }
       } else {
         const tx = attacker.x + attacker.w / 2;
@@ -7881,8 +8038,8 @@ function update(dt) {
           projectiles.splice(i, 1);
           continue;
         }
-        proj.x += ddx / dist * 15;
-        proj.y += ddy / dist * 15;
+        proj.x += ddx / dist * 15 * (proj.spd || 1);
+        proj.y += ddy / dist * 15 * (proj.spd || 1);
         proj.angle += 0.25;
       }
     } else if (proj.type === 'ym_sign') {
@@ -7892,7 +8049,7 @@ function update(dt) {
       proj.angle += proj.vx > 0 ? 0.18 : -0.18;
 
       if (checkAABB(proj, target)) {
-        attacker.dealDamage(target, proj.damage, proj.knockbackX, proj.knockbackY);
+        attacker.dealDamage(target, proj.damage, proj.knockbackX, proj.knockbackY, 1, true);
         projectiles.splice(i, 1);
         continue;
       }
@@ -7911,7 +8068,7 @@ function update(dt) {
       proj.angle += (proj.vx > 0 ? 0.16 : -0.16);
 
       if (checkAABB(proj, target)) {
-        attacker.dealDamage(target, proj.damage, proj.knockbackX, proj.knockbackY);
+        attacker.dealDamage(target, proj.damage, proj.knockbackX, proj.knockbackY, 1, true);
         projectiles.splice(i, 1);
         continue;
       }
@@ -7937,12 +8094,12 @@ function update(dt) {
       }
 
       if (checkAABB(proj, target)) {
-        attacker.dealDamage(target, proj.damage, proj.knockbackX, proj.knockbackY);
+        attacker.dealDamage(target, proj.damage, proj.knockbackX, proj.knockbackY, 1, true);
         projectiles.splice(i, 1);
         continue;
       }
       if (proj.y + proj.h >= GROUND_Y) {
-        puddles.push({ x: Math.max(30, Math.min(canvas.width - 30, proj.x + proj.w / 2)), timer: 15, maxTimer: 15, owner: proj.owner, stepped: false });
+        puddles.push({ x: Math.max(30, Math.min(canvas.width - 30, proj.x + proj.w / 2)), timer: proj.ground || 15, maxTimer: proj.ground || 15, owner: proj.owner, stepped: false });
         projectiles.splice(i, 1);
         continue;
       }
@@ -8064,15 +8221,15 @@ function update(dt) {
         eff.tick -= dt;
         eff.bite = Math.max(0, (eff.bite || 0) - dt * 3);
         if (eff.tick <= 0) {
-          eff.tick += 2;
+          eff.tick += owner.has('1') ? 1.5 : 2;
           eff.bite = 1;
-          if (owner.dealDamage(opp, 2, opp.vx, opp.vy)) spawnFloatingText(opp.x + opp.w / 2, opp.y - 18, '🍲 재첩국!', '#9be15d');
+          if (owner.dealDamage(opp, owner.has('1') ? 3 : 2, opp.vx, opp.vy, 1, true)) spawnFloatingText(opp.x + opp.w / 2, opp.y - 18, '🍲 재첩국!', '#9be15d');
           if (gameState !== 'PLAYING') return;
         }
       }
     }
     if (eff.type === 'rose_side') {
-      eff.x += eff.dir * 680 * dt;
+      eff.x += eff.dir * (eff.spd || 680) * dt;
       const owner = players[eff.owner - 1], opp = players[eff.owner === 1 ? 1 : 0];
       const tail = eff.x - eff.dir * 104;   // 꽃 무더기 길이 약 104
       const lo = Math.min(eff.x, tail) - 20, hi = Math.max(eff.x, tail) + 20;
@@ -8080,7 +8237,7 @@ function update(dt) {
         eff.hit = true; eff.timer = 0;
         const d = eff.dir;
         shakeTime = Math.max(shakeTime, 0.1);
-        if (owner.dealDamage(opp, eff.dmg, d * 3.5, -4)) spawnFloatingText(opp.x + opp.w / 2, opp.y - 34, '꽃!', '#ffb3d9');
+        if (owner.dealDamage(opp, eff.dmg, d * 3.5, -4, 1, true)) spawnFloatingText(opp.x + opp.w / 2, opp.y - 34, '꽃!', '#ffb3d9');
         if (gameState !== 'PLAYING') return;
       }
       if ((eff.dir > 0 && tail >= canvas.width / 2) || (eff.dir < 0 && tail <= canvas.width / 2)) eff.timer = 0;
@@ -8092,7 +8249,7 @@ function update(dt) {
       if (owner && opp && opp.x + opp.w > eff.x - eff.r && opp.x < eff.x + eff.r && opp.y + opp.h > GROUND_Y - 170) {
         const d = (opp.x + opp.w / 2) < eff.x ? -1 : 1;
         shakeTime = Math.max(shakeTime, pile ? 0.3 : 0.12);
-        if (owner.dealDamage(opp, eff.dmg, d * (pile ? 7 : 3.5), pile ? -7 : -4)) {
+        if (owner.dealDamage(opp, eff.dmg, d * (pile ? 7 : 3.5), pile ? -7 : -4, 1, !pile)) {
           spawnFloatingText(opp.x + opp.w / 2, opp.y - 34, pile ? '장미더미!! -20' : '장밋비!', '#ffb3d9');
         }
         if (gameState !== 'PLAYING') return;
@@ -8658,7 +8815,8 @@ function draw() {
         ctx.globalAlpha = 1;
         const y = -70 + (GROUND_Y - 30 + 70) * p * p;
         if (pile) drawRosePile(ctx, eff.x, y, 2.0, el * 4);
-        else [[-0.55, 0], [0, 0.15], [0.55, 0.05], [-0.25, 0.3], [0.3, 0.35]].forEach(([ox, dl], i) => {
+        else [[-0.55, 0], [0, 0.15], [0.55, 0.05], [-0.25, 0.3], [0.3, 0.35]]
+          .concat(eff.dbl ? [[-0.85, 0.2], [0.85, 0.25], [-0.4, 0.1], [0.15, 0.4], [0.7, 0.45]] : []).forEach(([ox, dl], i) => {
           const q = Math.max(0, Math.min(1, (el / eff.fall) * 1.3 - dl));
           drawRoseFlower(ctx, eff.x + ox * eff.r, -50 + (GROUND_Y - 40 + 50) * q * q, 17, '#ffffff', el * 5 + i);
         });
@@ -8729,9 +8887,9 @@ function draw() {
         ctx.lineWidth = 5;
         ctx.beginPath();
         if (eff.facing === 1) {
-          ctx.arc(eff.x - 14, eff.y, 35, -Math.PI * 0.4, Math.PI * 0.4);
+          ctx.arc(eff.x - 14, eff.y, 35 * (eff.sc || 1), -Math.PI * 0.4, Math.PI * 0.4);
         } else {
-          ctx.arc(eff.x + 14, eff.y, 35, Math.PI * 0.6, Math.PI * 1.4);
+          ctx.arc(eff.x + 14, eff.y, 35 * (eff.sc || 1), Math.PI * 0.6, Math.PI * 1.4);
         }
         ctx.stroke();
         ctx.restore();
@@ -8740,8 +8898,8 @@ function draw() {
         const owner = eff.owner;
         const signImg = SPRITES.ymSignR;
         if (signImg && signImg.complete) {
-          const sw = 48;
-          const sh = 48;
+          const sw = 48 * (eff.sc || 1);
+          const sh = 48 * (eff.sc || 1);
           // 오른쪽 표지판 후리기
           ctx.save();
           ctx.translate(owner.x + owner.w + 4, owner.y + 42);
